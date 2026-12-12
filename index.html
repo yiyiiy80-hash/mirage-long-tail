@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIRAGE — Is that volume real? · Solana long-tail liquidity audit</title>
+<meta name="description" content="MIRAGE audits Solana long-tail tokens for mirage liquidity: volume that churns against thin reserves, trader loops and concentrated holders. A transparent, auditable Mirage Score built on CoinGecko onchain data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0e14'/%3E%3Cpath d='M10 44c7-14 13-21 22-21s15 7 22 21' fill='none' stroke='%23f5b041' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M14 52h36' stroke='%232dd4bf' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;0,9..144,900;1,9..144,600&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="haze" aria-hidden="true"></div>
+<header class="topbar">
+  <a class="brand" href="#/">
+    <svg viewBox="0 0 64 64" class="brand-mark" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#101623"/><path d="M10 44c7-14 13-21 22-21s15 7 22 21" fill="none" stroke="#f5b041" stroke-width="5" stroke-linecap="round"/><path d="M14 52h36" stroke="#2dd4bf" stroke-width="5" stroke-linecap="round"/></svg>
+    <span class="brand-name">MIRAGE</span>
+    <span class="brand-sub">Is that volume real?</span>
+  </a>
+  <nav class="topnav">
+    <a href="#/" data-nav="radar">Radar</a>
+    <a href="#/methodology" data-nav="methodology">Methodology</a>
+    <span id="mode-badge" class="mode-badge" title="Data mode">…</span>
+  </nav>
+</header>
+
+<main id="app" class="wrap" aria-live="polite">
+  <div class="loading"><div class="loading-bar"></div><p>Scanning the long tail…</p></div>
+</main>
+
+<footer class="footer wrap">
+  <div class="footer-grid">
+    <div>
+      <p class="footer-brand">MIRAGE</p>
+      <p class="muted">A liquidity audit for Solana's long tail — the tokens outside the top 100 that generic trackers rank by volume and never question.</p>
+    </div>
+    <div>
+      <p class="footer-h">Data</p>
+      <p class="muted">Onchain pools, trades, OHLCV, holder distribution and trust metadata via the CoinGecko API. <strong class="attrib">Data by CoinGecko API</strong></p>
+    </div>
+    <div>
+      <p class="footer-h">Honesty</p>
+      <p class="muted">The Mirage Score is a heuristic audit, not financial advice and not proof of manipulation. Every factor shows its raw inputs. <a href="#/methodology">Read the methodology →</a></p>
+    </div>
+  </div>
+  <p class="footer-fine">Built for the CoinGecko “Long Tail” hackathon on Superteam Earn · Solana · Data by CoinGecko API</p>
+</footer>
+
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

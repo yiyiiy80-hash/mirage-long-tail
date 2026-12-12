@@ -1,0 +1,7 @@
+# Cloudflare Pages — MIRAGE
+# Deploy: connect this repo in the Pages dashboard (no build command,
+# output directory = repo root), or run: npx wrangler pages deploy .
+# Then set environment variables COINGECKO_API_KEY and COINGECKO_PLAN.
+name = "mirage-long-tail"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "."
