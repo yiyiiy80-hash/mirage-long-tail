@@ -4,10 +4,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 export { esc };
 
 export function toneColor(tone) {
+  // Desert-broadsheet palette: deep, print-safe tones that stay legible
+  // on ivory paper (deliberately unlike the dark-terminal sibling apps).
   return {
-    solid: '#2dd4bf', real: '#7ee787', hazy: '#f5b041',
-    risk: '#ff8a5c', mirage: '#ff5c5c', unknown: '#8b93a7',
-  }[tone] || '#8b93a7';
+    solid: '#0f766e', real: '#4d7c0f', hazy: '#b45309',
+    risk: '#c2410c', mirage: '#b91c1c', unknown: '#78716c',
+  }[tone] || '#78716c';
 }
 
 // Semicircular score gauge with tick marks and band arc.
@@ -21,11 +23,11 @@ export function gaugeSvg(score, tone, size = 260) {
     const [x0, y0] = pt(f0), [x1, y1] = pt(f1);
     return `<path d="M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
   };
-  const bands = [[0, .25, '#2dd4bf'], [.25, .45, '#7ee787'], [.45, .65, '#f5b041'], [.65, .85, '#ff8a5c'], [.85, 1, '#ff5c5c']];
+  const bands = [[0, .25, '#0f766e'], [.25, .45, '#65a30d'], [.45, .65, '#d97706'], [.65, .85, '#ea580c'], [.85, 1, '#dc2626']];
   let ticks = '';
   for (let i = 0; i <= 10; i++) {
     const [x0, y0] = pt(i / 10, r - 16), [x1, y1] = pt(i / 10, r - 23);
-    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#39415a" stroke-width="1.5"/>`;
+    ticks += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#d6c9ae" stroke-width="1.5"/>`;
   }
   const frac = score == null ? 0 : score / 100;
   const [nx, ny] = pt(frac, r - 34);
@@ -33,7 +35,7 @@ export function gaugeSvg(score, tone, size = 260) {
     ${bands.map(([f0, f1, c]) => arc(f0 + 0.004, f1 - 0.004, c, 13)).join('')}
     ${ticks}
     <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${toneColor(tone)}" stroke-width="3.5" stroke-linecap="round"/>
-    <circle cx="${cx}" cy="${cy}" r="7" fill="#0b0e14" stroke="${toneColor(tone)}" stroke-width="3"/>
+    <circle cx="${cx}" cy="${cy}" r="7" fill="#fffdf7" stroke="${toneColor(tone)}" stroke-width="3"/>
     <text x="${cx}" y="${cy - 34}" text-anchor="middle" class="gauge-num" fill="${toneColor(tone)}">${score ?? '—'}</text>
     <text x="${cx}" y="${cy - 12}" text-anchor="middle" class="gauge-cap">MIRAGE SCORE</text>
   </svg>`;
@@ -42,6 +44,7 @@ export function gaugeSvg(score, tone, size = 260) {
 // OHLCV candlestick + volume chart. list: [[ts,o,h,l,c,v], ...] ascending.
 export function ohlcvSvg(list, w = 760, h = 300) {
   if (!list?.length) return '<p class="muted">No OHLCV data returned for this pool.</p>';
+  list = [...list].sort((a, b) => a[0] - b[0]); // API is newest-first
   const padL = 8, padR = 64, padT = 14, volH = 52, padB = 22;
   const iw = w - padL - padR, ih = h - padT - padB - volH;
   const lo = Math.min(...list.map((d) => d[3])), hi = Math.max(...list.map((d) => d[2]));
@@ -53,14 +56,14 @@ export function ohlcvSvg(list, w = 760, h = 300) {
   let grid = '', candles = '', vols = '';
   for (let i = 0; i <= 4; i++) {
     const v = lo + (span * i) / 4, yy = y(v);
-    grid += `<line x1="${padL}" y1="${yy}" x2="${padL + iw}" y2="${yy}" stroke="#1c2233" stroke-width="1"/>
+    grid += `<line x1="${padL}" y1="${yy}" x2="${padL + iw}" y2="${yy}" stroke="#e7dcc3" stroke-width="1"/>
       <text x="${padL + iw + 8}" y="${yy + 4}" class="chart-axis">${fmtAxis(v)}</text>`;
   }
   list.forEach((d, i) => {
     const [, o, hh, ll, c, v] = d;
     const x = padL + i * step + step / 2;
     const up = c >= o;
-    const col = up ? '#2dd4bf' : '#ff5c5c';
+    const col = up ? '#0f766e' : '#b91c1c';
     candles += `<line x1="${x}" y1="${y(hh)}" x2="${x}" y2="${y(ll)}" stroke="${col}" stroke-width="1.4"/>
       <rect x="${x - bw / 2}" y="${y(Math.max(o, c))}" width="${bw}" height="${Math.max(1.6, Math.abs(y(o) - y(c)))}" fill="${col}" rx="1"/>`;
     const vh = (v / vmax) * (volH - 8);
@@ -82,7 +85,7 @@ function fmtAxis(v) {
 
 // Holder distribution donut.
 export function donutSvg(parts, size = 168) {
-  const colors = ['#ff5c5c', '#f5b041', '#7ee787', '#2dd4bf'];
+  const colors = ['#b91c1c', '#d97706', '#65a30d', '#0f766e'];
   const cx = size / 2, cy = size / 2, r = size / 2 - 14, wdt = 22;
   let acc = -Math.PI / 2, paths = '';
   parts.forEach((p, i) => {
@@ -100,9 +103,9 @@ export function donutSvg(parts, size = 168) {
 
 // Tiny inline sparkline from closes.
 export function sparkSvg(closes, w = 120, h = 34) {
-  if (!closes?.length) return '';
+  if (!closes || closes.length < 2) return '';
   const lo = Math.min(...closes), hi = Math.max(...closes), span = hi - lo || 1;
   const pts = closes.map((c, i) => `${(i / (closes.length - 1)) * w},${h - 3 - ((c - lo) / span) * (h - 6)}`).join(' ');
   const up = closes[closes.length - 1] >= closes[0];
-  return `<svg viewBox="0 0 ${w} ${h}" class="spark" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${up ? '#2dd4bf' : '#ff5c5c'}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" class="spark" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${up ? '#0f766e' : '#b91c1c'}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }

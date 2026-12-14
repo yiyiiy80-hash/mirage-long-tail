@@ -12,10 +12,10 @@ Built for the CoinGecko **Long Tail** hackathon on Superteam Earn (Analytics, Da
 
 ## What it does
 
-- **Radar** — merges CoinGecko's trending + new Solana pools, filters to the long tail (FDV < $100M, non-stable base), and audits each pool with a **Mirage Score (0–100)**: 0 = solid ground, 100 = pure mirage. Includes a *narrative heat* view: which story (memecoins, AI agents, RWA, DeFi yield, gaming, prediction) is manufacturing the most mirage today.
-- **Token report** — a shareable audit card per token: score gauge, verdict in plain language, and a factor-by-factor breakdown where **every sub-score shows its raw inputs**. Plus 48h OHLCV, holder distribution, authority flags, and a recent-trades tape with repeat wallets marked — loops leave fingerprints.
+- **Radar** — merges CoinGecko's trending + new Solana pools, filters to the long tail (FDV < $100M, non-stable base), and audits each pool with a **Mirage Score (0–100)**: 0 = solid ground, 100 = pure mirage. The first screen leads with today's verdict (what share of long-tail volume sits in mirage-risk pools), the score distribution, and the most-mirage / most-solid pools. Includes *narrative heat*, verdict/narrative filters, six sort orders, and **side-by-side comparison of up to 3 pools** (metrics + factor sub-scores, best/worst per row).
+- **Token report** — a shareable audit card per token: score gauge, plain-language verdict, **peer context** (what share of today's radar it out-mirages), and a factor-by-factor breakdown where every sub-score shows its raw inputs **and the points it contributed** to the final score. Plus an **exit simulator** (estimated proceeds/slippage for any sell size), 48h OHLCV with range/peak-hour stats, holder distribution, authority flags, trades-tape fingerprints (repeat-wallet volume share, buy share, median trade), copy-summary and JSON download.
 - **Audit any token** — onchain search by name, symbol, or contract address.
-- **Methodology page** — the exact formula, weights, endpoints, and honest limitations. Audit the auditor.
+- **Methodology page** — the exact formula, weights, endpoints, a worked example, and honest limitations. Audit the auditor.
 
 ## The Mirage Score
 
@@ -46,9 +46,9 @@ All data comes from CoinGecko's onchain (GeckoTerminal) endpoints on the free De
 | `/onchain/networks/solana/pools/{pool}/trades` | Trades tape, repeat-wallet detection |
 | `/onchain/search/pools` | Audit-any-token search |
 
-Calls go through a same-origin **Cloudflare Pages Function proxy** (`functions/api/[[path]].js`) that holds the API key server-side, allowlists only the endpoints above, and caches responses at the edge for 5 minutes — respecting Demo limits (100 calls/min, 10,000 credits/month). The key never reaches the browser or this repo. Attribution **“Data by CoinGecko API”** is shown wherever data appears.
+Calls go through a same-origin **Cloudflare Pages proxy** (`_worker.js`, mirrored in `functions/api/[[path]].js`) that holds the API key server-side, allowlists only the endpoints above, times out upstream at 15s, and caches responses at the edge for 5 minutes — respecting Demo limits (100 calls/min, 10,000 credits/month). The client adds a 12s timeout, bounded retries with backoff on HTTP 429/5xx (honouring `Retry-After`), and at most six token-info calls in flight. The key never reaches the browser or this repo. Attribution **“Data by CoinGecko API”** is shown wherever data appears.
 
-**Sample mode:** with no key connected, the site runs on invented tokens in the exact API response shape, clearly labelled SAMPLE in the UI. Connect a key and it switches to live Solana data automatically. Sample data is never presented as real.
+**Declared fallback:** with no key connected, the proxy falls back to the public **GeckoTerminal API** (CoinGecko's onchain product, same response shape) and the header badge says `LIVE · GECKOTERMINAL`. **Sample mode** (invented tokens, exact API shape, clearly labelled) only appears if the proxy is unreachable entirely, e.g. a static preview. Sample data is never presented as real, and real API errors are surfaced honestly instead of being masked by samples.
 
 ## How Solana is used
 
@@ -65,7 +65,7 @@ node tools/dev-server.mjs
 # 3. Open http://localhost:8788
 ```
 
-No build step, no dependencies. Without a key you get labelled sample mode; with a key you get live data.
+No build step, no dependencies. With a key: live CoinGecko data. Without: live public GeckoTerminal fallback, declared in the UI. Static preview with no proxy: labelled sample mode.
 
 ## Deploy (Cloudflare Pages)
 
@@ -77,13 +77,16 @@ No build step, no dependencies. Without a key you get labelled sample mode; with
 
 ```
 index.html                  App shell
-assets/css/style.css        Editorial dark-terminal design system
-assets/js/app.js            Router + Radar / Report / Methodology views
+assets/css/style.css        "Desert broadsheet" design system (ivory paper, Fraunces)
+assets/js/app.js            Router + Radar / Compare / Report / Methodology views
 assets/js/score.js          Mirage Score engine (pure, documented)
-assets/js/data.js           Live/sample data layer, normalization
+assets/js/analytics.js      Pure helpers: distribution, contributions, exit quotes, tape/OHLCV stats
+assets/js/data.js           Live/fallback/sample data layer, timeouts + 429 backoff
 assets/js/charts.js         Hand-rolled SVG gauge, OHLCV, donut
 assets/js/fixtures.js       Generated SAMPLE data (exact API shape)
-functions/api/[[path]].js   Cloudflare Pages proxy (key + cache + allowlist)
+_worker.js                  Cloudflare Pages proxy (key + cache + allowlist + declared fallback)
+functions/api/[[path]].js   Same proxy as a Pages Function
+tests/                      node:test suites (score, analytics, worker)
 tools/dev-server.mjs        Local dev server
 tools/gen-fixtures.mjs      Deterministic sample-data generator
 tools/shoot.sh              Submission screenshot capture
@@ -99,6 +102,7 @@ Everything: concept, score design, data layer, proxy, UI, charts, methodology, s
 - The score is a **heuristic audit, not proof** of wash trading and not financial advice. Legitimate market making can look loopy.
 - It audits one main pool per token; liquidity split across pools can distort ratios.
 - Holder data is beta in the API and includes CEX/treasury wallets.
+- Exit-simulator proceeds are a constant-product approximation for one pool, ignoring fees and other pools.
 - Unique traders ≠ unique humans; sybil wallets make the trader-loop factor a floor, not a ceiling.
 
 ---

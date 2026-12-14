@@ -1,22 +1,82 @@
 // MIRAGE data layer.
-// Live mode: calls the same-origin /api proxy (Cloudflare Pages Function),
+// Live mode: calls the same-origin /api proxy (Cloudflare Pages worker),
 // which holds the CoinGecko API key server-side and caches responses.
-// Sample mode: if the proxy reports no key (or is unreachable, e.g. local
-// static preview), falls back to clearly-labelled SAMPLE fixtures with the
-// exact API response shape. The UI always shows which mode is active.
+// If no key is connected the proxy falls back to the public GeckoTerminal
+// API (CoinGecko's onchain product, same response shape) and says so via
+// the x-mirage-source header — the UI badge declares which source served.
+// Sample mode: only if the proxy is unreachable entirely (e.g. a static
+// preview with no /api), falls back to clearly-labelled SAMPLE fixtures
+// with the exact API response shape. The UI always shows the active mode.
 
 const NETWORK = 'solana';
 let mode = 'unknown'; // 'live' | 'sample'
+let source = null; // 'coingecko' | 'geckoterminal-fallback' | 'sample'
 let fixturesPromise = null;
 
 export const getMode = () => mode;
+export const getSource = () => source;
+
+// Friendly, judge-readable error text. Raw codes stay in e.code for logs.
+export class MirageError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const friendly = (status) => status === 429
+  ? new MirageError('rate_limited', 'The data provider is rate-limiting us right now (HTTP 429). Wait a few seconds and retry — cached pools usually recover first.')
+  : status === 404
+    ? new MirageError('not_found', 'That token or pool was not found on Solana.')
+    : new MirageError(`api_${status}`, `The data provider returned an error (HTTP ${status}). Please retry in a moment.`);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One API call with a hard timeout and bounded retry on 429/5xx.
+// Backoff honours Retry-After (capped) and adds jitter so a radar full of
+// token-info calls does not retry in lockstep.
+async function api(path, { timeoutMs = 12000, retries = 2 } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`/api/${path}`, {
+        headers: { accept: 'application/json' }, signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.status === 501) throw new MirageError('no_key', 'No data source connected.');
+      // Any response carrying our source header proves the live proxy is
+      // up — even a 404 for a bad address. That keeps real errors honest
+      // instead of silently swapping in sample tokens. (A static preview
+      // has no such header, so it still falls back to labelled SAMPLE.)
+      const src = res.headers.get('x-mirage-source');
+      if (src) { mode = 'live'; source = src; }
+      if (res.ok) return res.json();
+      lastErr = friendly(res.status);
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === retries) throw lastErr;
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const wait = Math.min(
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 700 * 2 ** attempt,
+        4000,
+      ) + Math.random() * 300;
+      await sleep(wait);
+    } catch (e) {
+      clearTimeout(timer);
+      if (e instanceof MirageError) throw e;
+      lastErr = e.name === 'AbortError'
+        ? new MirageError('timeout', 'The data provider took too long to answer. Check your connection and retry.')
+        : new MirageError('offline', 'Could not reach the data proxy. Check your connection and retry.');
+      if (attempt === retries) throw lastErr;
+      await sleep(600 * 2 ** attempt + Math.random() * 300);
+    }
+  }
+  throw lastErr;
+}
 
 // Resolve live/sample mode without loading a full view (e.g. a direct
 // landing on the methodology page, so the header badge never sticks on '…').
 export async function ensureMode() {
   if (mode !== 'unknown') return mode;
   try { await api(`onchain/networks/${NETWORK}/trending_pools?page=1`); }
-  catch { mode = 'sample'; }
+  catch { mode = 'sample'; source = 'sample'; }
   return mode;
 }
 
@@ -34,24 +94,33 @@ function loadFixtures() {
   return fixturesPromise;
 }
 
-async function api(path) {
-  const res = await fetch(`/api/${path}`, { headers: { accept: 'application/json' } });
-  if (res.status === 501) throw new Error('no_key');
-  if (!res.ok) throw new Error(`api_${res.status}`);
-  mode = 'live';
-  return res.json();
-}
-
 async function withFallback(liveFn, fixtureFn) {
   if (mode !== 'sample') {
     try { return await liveFn(); }
     catch (e) {
-      if (e.message !== 'no_key' && mode === 'live') throw e;
-      mode = 'sample';
+      // Once live data has flowed, surface real errors honestly instead of
+      // silently swapping in invented tokens. Sample mode is only for
+      // "no proxy at all" (static preview / no source connected).
+      if (mode === 'live' && e.code !== 'no_key') throw e;
+      mode = 'sample'; source = 'sample';
     }
   }
   const fx = await loadFixtures();
   return fixtureFn(fx);
+}
+
+// Bounded-concurrency map: the radar needs ~24 token-info calls; firing
+// them all at once is how you earn a 429 on the Demo plan.
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  }));
+  return out;
 }
 
 const NARRATIVES = [
@@ -104,14 +173,15 @@ export async function loadRadar() {
         .filter((r) => isLongTail(r) && !seen.has(r.pool.attributes.address) && seen.add(r.pool.attributes.address))
         .sort((a, b) => parseFloat(b.pool.attributes.volume_usd?.h24 || 0) - parseFloat(a.pool.attributes.volume_usd?.h24 || 0))
         .slice(0, 24);
-      // Token info (holders, GT score, authorities) for the visible set.
-      await Promise.all(rows.map(async (r) => {
+      // Token info (holders, GT score, authorities) for the visible set,
+      // at most 6 in flight to stay friendly with Demo rate limits.
+      await mapLimit(rows, 6, async (r) => {
         try {
           const info = await api(`onchain/networks/${NETWORK}/tokens/${r.tokenAddress}/info`);
           r.info = info.data?.attributes || null;
         } catch { r.info = null; }
         r.narrative = narrativeOf(r.info, r.token);
-      }));
+      });
       return rows;
     },
     (fx) => normalizePools(fx.trendingPools).map((r) => {
@@ -131,7 +201,7 @@ export async function loadReport(tokenAddress, poolAddress) {
       ]);
       const rows = normalizePools(poolsPayload);
       const row = rows.find((r) => r.pool.attributes.address === poolAddress) || rows[0];
-      if (!row) throw new Error('not_found');
+      if (!row) throw new MirageError('not_found', 'No Solana pool could be loaded for that address.');
       row.info = infoPayload?.data?.attributes || null;
       row.narrative = narrativeOf(row.info, row.token);
       const poolAddr = row.pool.attributes.address;
@@ -139,21 +209,20 @@ export async function loadReport(tokenAddress, poolAddress) {
         api(`onchain/networks/${NETWORK}/pools/${poolAddr}/ohlcv/hour?aggregate=1&limit=48`).catch(() => null),
         api(`onchain/networks/${NETWORK}/pools/${poolAddr}/trades`).catch(() => null),
       ]);
-      return { row, ohlcv: ohlcv?.data?.attributes?.ohlcv_list || [], trades: trades?.data || [] };
+      // API returns candles newest-first; normalise to ascending once here.
+      const candles = [...(ohlcv?.data?.attributes?.ohlcv_list || [])].sort((a, b) => a[0] - b[0]);
+      return { row, ohlcv: candles, trades: trades?.data || [] };
     },
     (fx) => {
       const rows = normalizePools(fx.trendingPools);
       const row = rows.find((r) => r.tokenAddress === tokenAddress) ||
         rows.find((r) => r.pool.attributes.address === poolAddress);
-      if (!row) throw new Error('not_found');
+      if (!row) throw new MirageError('not_found', 'No sample token matches that address.');
       row.info = fx.tokenInfo[row.tokenAddress]?.data?.attributes || null;
       row.narrative = narrativeOf(row.info, row.token);
       const poolAddr = row.pool.attributes.address;
-      return {
-        row,
-        ohlcv: fx.ohlcv[poolAddr]?.data?.attributes?.ohlcv_list || [],
-        trades: fx.trades[poolAddr]?.data || [],
-      };
+      const candles = [...(fx.ohlcv[poolAddr]?.data?.attributes?.ohlcv_list || [])].sort((a, b) => a[0] - b[0]);
+      return { row, ohlcv: candles, trades: fx.trades[poolAddr]?.data || [] };
     },
   );
 }

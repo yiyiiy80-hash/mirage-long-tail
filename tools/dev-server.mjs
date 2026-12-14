@@ -28,24 +28,30 @@ const cache = new Map();
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
   if (url.pathname.startsWith('/api/')) {
-    if (!apiKey) {
-      res.writeHead(501, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ error: 'no_key' }));
-    }
+    // Mirrors the production worker: CoinGecko key if set, otherwise the
+    // declared public GeckoTerminal fallback (same response shape).
     const path = url.pathname.slice(5);
+    const source = apiKey ? 'coingecko' : 'geckoterminal-fallback';
     const key = path + url.search;
-    const hit = cache.get(key);
+    const hit = cache.get(source + key);
     if (hit && Date.now() - hit.at < 300_000) {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(200, { 'content-type': 'application/json', 'x-mirage-source': source, 'x-mirage-cache': 'hit' });
       return res.end(hit.body);
     }
     try {
-      const upstream = await fetch(`https://api.coingecko.com/api/v3/${path}${url.search}`, {
-        headers: { accept: 'application/json', [plan === 'pro' ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key']: apiKey },
+      const target = apiKey
+        ? `https://api.coingecko.com/api/v3/${path}${url.search}`
+        : `https://api.geckoterminal.com/api/v2/${path.replace(/^onchain\//, '')}${url.search}`;
+      const upstream = await fetch(target, {
+        headers: { accept: 'application/json', ...(apiKey ? { [plan === 'pro' ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key']: apiKey } : {}) },
+        signal: AbortSignal.timeout(15000),
       });
       const body = await upstream.text();
-      if (upstream.ok) cache.set(key, { at: Date.now(), body });
-      res.writeHead(upstream.status, { 'content-type': 'application/json' });
+      if (upstream.ok) cache.set(source + key, { at: Date.now(), body });
+      const headers = { 'content-type': 'application/json', 'x-mirage-source': source, 'x-mirage-cache': 'miss' };
+      const ra = upstream.headers.get('retry-after');
+      if (ra) headers['retry-after'] = ra;
+      res.writeHead(upstream.status, headers);
       return res.end(body);
     } catch (e) {
       res.writeHead(502, { 'content-type': 'application/json' });
@@ -64,5 +70,5 @@ createServer(async (req, res) => {
     res.end('not found');
   }
 }).listen(port, () => {
-  console.log(`MIRAGE dev server http://localhost:${port}  (API key: ${apiKey ? 'connected, plan=' + plan : 'none — SAMPLE mode'})`);
+  console.log(`MIRAGE dev server http://localhost:${port}  (source: ${apiKey ? 'CoinGecko key, plan=' + plan : 'public GeckoTerminal fallback'})`);
 });
